@@ -50,6 +50,53 @@ The HTTP requests to `www.example.com` and `simonwillison.net` will be performed
 
 The library notices that `both()` takes two arguments which are the names of other registered `async def` functions, and will construct an execution plan that executes those two functions in parallel, then passes their results to the `both()` method.
 
+### Building a release report
+
+Suppose you want to show the latest Datasette release, the commit it points to,
+and the project's current star count. You can fetch the tag and the star count
+independently, but you need the tag before you can look up the release commit:
+
+```python
+import asyncio
+import httpx
+from asyncinject import Registry
+
+
+async def get_json(client, path):
+    response = await client.get(f"https://api.github.com/repos/simonw/datasette{path}")
+    response.raise_for_status()
+    return response.json()
+
+
+async def tag(client):
+    return (await get_json(client, "/releases/latest"))["tag_name"]
+
+
+async def stars(client):
+    return (await get_json(client, ""))["stargazers_count"]
+
+
+async def revision(client, tag):
+    return (await get_json(client, f"/commits/{tag}"))["sha"][:7]
+
+
+def report(tag, revision, stars):
+    return f"Datasette {tag} ({revision}): {stars} stars"
+
+
+async def main():
+    registry = Registry(tag, stars, revision, report)
+    async with httpx.AsyncClient() as client:
+        print(await registry.resolve(report, client=client))
+
+
+asyncio.run(main())
+```
+
+As soon as `tag` returns, `revision` can start, even if `stars` is still
+waiting for a response. Both `revision` and `report` receive the same tag:
+the release endpoint is requested only once during this call to `resolve()`.
+
 ### Registry.from_dict()
 
 Passing a list of functions to the `Registry` constructor will register each function under their introspected function name, using `fn.__name__`.
